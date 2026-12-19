@@ -320,7 +320,7 @@ header .subtitle { font-size: 12px; color: #94a3c4; margin-top: 2px; }
           <option value="auto" selected>Auto (based on governing load combo)</option>
           <option value="0.9">0.90 &mdash; Dead Load Only</option>
           <option value="1.0">1.00 &mdash; Occupancy Live Load</option>
-          <option value="1.15">1.15 &mdash; Snow / Roof Live / Construction</option>
+          <option value="1.15">1.15 &mdash; Snow (also used here for roof live)</option>
           <option value="1.6">1.60 &mdash; Wind / Earthquake</option>
         </select>
       </div>
@@ -351,6 +351,17 @@ header .subtitle { font-size: 12px; color: #94a3c4; margin-top: 2px; }
         </label>
       </div>
       <div class="hint" style="margin-top:2px;">Applies to uniformly loaded beams with full bearing. Conservative if unchecked.</div>
+      <div class="field" style="margin-top:10px;">
+        <label>Jack Studs Provided (each end)</label>
+        <select id="jackStudsProvided">
+          <option value="auto" selected>Auto &mdash; size from the largest reaction</option>
+          <option value="1">1 (1.5" bearing)</option>
+          <option value="2">2 (3.0" bearing)</option>
+          <option value="3">3 (4.5" bearing)</option>
+          <option value="4">4 (6.0" bearing)</option>
+        </select>
+        <div class="hint">Auto reports the jack studs required by the largest reaction of any load combination. Select a number to check existing or planned framing; the header is rated inadequate if that bearing is too short.</div>
+      </div>
     </div>
 
     <div class="section">
@@ -375,15 +386,26 @@ header .subtitle { font-size: 12px; color: #94a3c4; margin-top: 2px; }
 
 <script>
 // ============================================================================
-// SAWN LUMBER SPECIES DATABASE — NDS 2018 Supplement Table 4A
+// SAWN LUMBER SPECIES DATABASE — NDS 2018 Supplement Tables 4A / 4B
 // Values: Fb, Ft, Fv, Fc_perp, Fc (by width), E, Emin (psi)
 // CF (size factor) applied separately except for Southern Pine
+//
+// Review 09: the values this calculator uses (Fb, Fv, Fc_perp, E, Emin) were compared with the AWC
+// view-only 2018 NDS Supplement (electronic version 2024-02-04).
+//  - Entries that were HIGHER than the Supplement were reduced to it: Douglas Fir-Larch #1,
+//    Hem-Fir #1, Spruce-Pine-Fir #1, Spruce-Pine-Fir (South) #1 (Fb), Southern Pine #2 at 14 in.,
+//    and Redwood (all grades). "#1" is the No.1 row; the former DF-L and Hem-Fir "#1" entries
+//    carried the No.1 & Btr bending value. Spruce-Pine-Fir is graded No.1/No.2 (one row).
+//  - No entry was raised. Southern Pine and Hem-Fir (North) #1/#2 and #3 entries are LOWER than the
+//    Supplement (conservative) and were left unchanged. PE REVIEW before raising any of them.
+//  - Ft and Fc are carried here but never used by the calculator. They were NOT corrected, and
+//    several Ft entries are above the Supplement. Do not use them without checking.
 // ============================================================================
 const SAWN_SPECIES = {
   "Douglas Fir-Larch": {
     grades: {
       "Select Structural": { Fb:1500, Ft:1000, Fv:180, Fc_perp:625, Fc:{4:1700,6:1650,8:1600,10:1550,12:1500,14:1400}, E:1900000, Emin:690000 },
-      "#1":               { Fb:1200, Ft:800,  Fv:180, Fc_perp:625, Fc:{4:1500,6:1450,8:1400,10:1350,12:1300,14:1250}, E:1700000, Emin:620000 },
+      "#1":               { Fb:1000, Ft:800,  Fv:180, Fc_perp:625, Fc:{4:1500,6:1450,8:1400,10:1350,12:1300,14:1250}, E:1700000, Emin:620000 },
       "#2":               { Fb:900,  Ft:575,  Fv:180, Fc_perp:625, Fc:{4:1350,6:1300,8:1250,10:1200,12:1150,14:1100}, E:1600000, Emin:580000 },
       "#3":               { Fb:525,  Ft:325,  Fv:180, Fc_perp:625, Fc:{4:775, 6:750, 8:725, 10:700, 12:675, 14:625},  E:1400000, Emin:510000 }
     },
@@ -400,12 +422,17 @@ const SAWN_SPECIES = {
   "Hem-Fir": {
     grades: {
       "Select Structural": { Fb:1400, Ft:925,  Fv:150, Fc_perp:405, Fc:{4:1500,6:1450,8:1400,10:1350,12:1300,14:1250}, E:1600000, Emin:580000 },
-      "#1":               { Fb:1100, Ft:725,  Fv:150, Fc_perp:405, Fc:{4:1350,6:1300,8:1250,10:1200,12:1150,14:1100}, E:1500000, Emin:550000 },
+      "#1":               { Fb:975,  Ft:725,  Fv:150, Fc_perp:405, Fc:{4:1350,6:1300,8:1250,10:1200,12:1150,14:1100}, E:1500000, Emin:550000 },
       "#2":               { Fb:850,  Ft:525,  Fv:150, Fc_perp:405, Fc:{4:1300,6:1250,8:1200,10:1150,12:1100,14:1050}, E:1300000, Emin:470000 },
       "#3":               { Fb:500,  Ft:300,  Fv:150, Fc_perp:405, Fc:{4:725, 6:700, 8:675, 10:650, 12:625, 14:600},  E:1200000, Emin:440000 }
     },
     hasSizeFactor: true
   },
+  // Hem-Fir (North) — Review 09: the #1/#2 and #3 entries are LOWER than the 2018 Supplement
+  // (conservative) and were left unchanged. PE REVIEW: NLGA revised the Hem-Fir (N) design values
+  // effective April 1, 2025, and AWC's March 2025 addendum to the 2024 Supplement lists lower
+  // Select Structural values (Fb 1,200 psi, E 1.6 x 10^6 psi) than the 2018 Supplement entry kept
+  // below (Fb 1,300 psi, E 1.7 x 10^6 psi). Decide which applies to lumber graded after that date.
   "Hem-Fir (North)": {
     grades: {
       "Select Structural": { Fb:1300, Ft:775,  Fv:145, Fc_perp:345, Fc:{4:1650,6:1600,8:1550,10:1500,12:1450,14:1350}, E:1700000, Emin:620000 },
@@ -414,13 +441,16 @@ const SAWN_SPECIES = {
     },
     hasSizeFactor: true
   },
-  // Southern Pine — NDS 2018 Supplement Table 4B (post-2012 SPIB downgrade)
-  // These are the CURRENT reduced values; pre-2013 values were significantly higher
+  // Southern Pine — tabulated by width, size effect included (keys: nominal depth).
+  // Review 09: these Fb entries are LOWER than the 2018 Supplement Table 4B values (by about 1% to
+  // 24%), so they are conservative and were left unchanged. PE REVIEW before raising them. The one
+  // exception was #2 at 14 in. (700 psi), which exceeded 0.9 x the tabulated 12 in. value given by
+  // the Table 4B size factor note for lumber wider than 12 in. (675 psi) and was reduced.
   "Southern Pine": {
     grades: {
       "Select Structural": { Fb_bySize:{4:1850,6:1600,8:1500,10:1400,12:1250,14:1250}, Ft_bySize:{4:1100,6:950, 8:875, 10:825, 12:750, 14:750},  Fv:175, Fc_perp:565, Fc:{4:1800,6:1750,8:1700,10:1650,12:1600,14:1550}, E:1700000, Emin:620000 },
       "#1":               { Fb_bySize:{4:1250,6:1050,8:1000,10:925, 12:850, 14:850},  Ft_bySize:{4:725, 6:625, 8:575, 10:550, 12:500, 14:500},  Fv:175, Fc_perp:565, Fc:{4:1650,6:1600,8:1550,10:1500,12:1450,14:1400}, E:1600000, Emin:580000 },
-      "#2":               { Fb_bySize:{4:925, 6:825, 8:775, 10:750, 12:700, 14:700},   Ft_bySize:{4:550, 6:475, 8:450, 10:425, 12:400, 14:400},  Fv:175, Fc_perp:565, Fc:{4:1450,6:1400,8:1350,10:1300,12:1250,14:1200}, E:1400000, Emin:510000 },
+      "#2":               { Fb_bySize:{4:925, 6:825, 8:775, 10:750, 12:700, 14:675},   Ft_bySize:{4:550, 6:475, 8:450, 10:425, 12:400, 14:400},  Fv:175, Fc_perp:565, Fc:{4:1450,6:1400,8:1350,10:1300,12:1250,14:1200}, E:1400000, Emin:510000 },
       "#3":               { Fb_bySize:{4:525, 6:475, 8:450, 10:425, 12:400, 14:400},   Ft_bySize:{4:300, 6:275, 8:250, 10:250, 12:225, 14:225},  Fv:175, Fc_perp:565, Fc:{4:825, 6:800, 8:775, 10:750, 12:725, 14:700},  E:1200000, Emin:440000 }
     },
     hasSizeFactor: false // Size adjustments already in tabulated values for SP
@@ -428,7 +458,7 @@ const SAWN_SPECIES = {
   "Spruce-Pine-Fir": {
     grades: {
       "Select Structural": { Fb:1250, Ft:800,  Fv:135, Fc_perp:425, Fc:{4:1400,6:1350,8:1300,10:1250,12:1200,14:1150}, E:1500000, Emin:550000 },
-      "#1":               { Fb:1000, Ft:650,  Fv:135, Fc_perp:425, Fc:{4:1150,6:1100,8:1050,10:1000,12:975, 14:925},  E:1400000, Emin:510000 },
+      "#1":               { Fb:875,  Ft:650,  Fv:135, Fc_perp:425, Fc:{4:1150,6:1100,8:1050,10:1000,12:975, 14:925},  E:1400000, Emin:510000 },
       "#2":               { Fb:875,  Ft:550,  Fv:135, Fc_perp:425, Fc:{4:1150,6:1100,8:1050,10:1000,12:975, 14:925},  E:1400000, Emin:510000 },
       "#3":               { Fb:500,  Ft:300,  Fv:135, Fc_perp:425, Fc:{4:650, 6:625, 8:600, 10:575, 12:550, 14:525},  E:1200000, Emin:440000 }
     },
@@ -437,18 +467,22 @@ const SAWN_SPECIES = {
   "Spruce-Pine-Fir (South)": {
     grades: {
       "Select Structural": { Fb:1300, Ft:775,  Fv:135, Fc_perp:335, Fc:{4:1400,6:1350,8:1300,10:1250,12:1200,14:1150}, E:1300000, Emin:470000 },
-      "#1":               { Fb:1050, Ft:625,  Fv:135, Fc_perp:335, Fc:{4:1050,6:1000,8:975, 10:950, 12:900, 14:875},  E:1200000, Emin:440000 },
+      "#1":               { Fb:875,  Ft:625,  Fv:135, Fc_perp:335, Fc:{4:1050,6:1000,8:975, 10:950, 12:900, 14:875},  E:1200000, Emin:440000 },
       "#2":               { Fb:775,  Ft:450,  Fv:135, Fc_perp:335, Fc:{4:850, 6:825, 8:800, 10:750, 12:725, 14:700},  E:1100000, Emin:400000 },
       "#3":               { Fb:450,  Ft:250,  Fv:135, Fc_perp:335, Fc:{4:475, 6:450, 8:425, 10:425, 12:400, 14:375},  E:1000000, Emin:370000 }
     },
     hasSizeFactor: true
   },
-  "Redwood (Clear Structural)": {
+  // Redwood — Review 09: the 2018 Supplement dropped the Redwood grades that required close grain;
+  // the AWC-posted Table 4A lists Select Structural, No.1, No.2, No.3 (and Stud, Construction,
+  // Standard, Utility) and has no Clear Structural row. The former entries (species label
+  // "Redwood (Clear Structural)": Clear Structural 1750, Select Structural 1350, #1 1000, #2 750 psi)
+  // exceeded those rows. Clear Structural was removed and Fb, E, Emin were reduced to the listed rows.
+  "Redwood": {
     grades: {
-      "Clear Structural": { Fb:1750, Ft:1100, Fv:160, Fc_perp:650, Fc:{4:1850,6:1800,8:1750,10:1700,12:1650,14:1600}, E:1400000, Emin:510000 },
-      "Select Structural": { Fb:1350, Ft:850,  Fv:160, Fc_perp:425, Fc:{4:1250,6:1200,8:1150,10:1100,12:1050,14:1000}, E:1300000, Emin:470000 },
-      "#1":               { Fb:1000, Ft:625,  Fv:160, Fc_perp:425, Fc:{4:1000,6:975, 8:950, 10:925, 12:900, 14:850},  E:1100000, Emin:400000 },
-      "#2":               { Fb:750,  Ft:475,  Fv:160, Fc_perp:425, Fc:{4:825, 6:800, 8:775, 10:750, 12:725, 14:700},  E:1000000, Emin:370000 }
+      "Select Structural": { Fb:1100, Ft:850,  Fv:160, Fc_perp:425, Fc:{4:1250,6:1200,8:1150,10:1100,12:1050,14:1000}, E:1100000, Emin:400000 },
+      "#1":               { Fb:775,  Ft:625,  Fv:160, Fc_perp:425, Fc:{4:1000,6:975, 8:950, 10:925, 12:900, 14:850},  E:1100000, Emin:400000 },
+      "#2":               { Fb:725,  Ft:475,  Fv:160, Fc_perp:425, Fc:{4:825, 6:800, 8:775, 10:750, 12:725, 14:700},  E:1000000, Emin:370000 }
     },
     hasSizeFactor: true
   }
@@ -488,7 +522,9 @@ const ENGINEERED_LUMBER = {
   psl: {
     name: "PSL (Parallel Strand Lumber)",
     products: {
-      "2.0E Parallam PSL": { Fb: 2900, Fv: 290, Fc_perp: 750, E: 2000000, Emin: 1060000 },
+      // Review 09: Weyerhaeuser TJ-9000 (ESR-1387) lists Fc_perp = 625 psi for 2.0E Parallam PSL beams
+      // (750 psi only for material identified with plant number 0579) and Emin = 1,016,535 psi.
+      "2.0E Parallam PSL": { Fb: 2900, Fv: 290, Fc_perp: 625, E: 2000000, Emin: 1016535 },
       "1.8E PSL": { Fb: 2500, Fv: 260, Fc_perp: 700, E: 1800000, Emin: 960000 },
       "Custom (enter values)": { Fb: 0, Fv: 0, Fc_perp: 0, E: 0, Emin: 0 }
     },
@@ -498,7 +534,10 @@ const ENGINEERED_LUMBER = {
   lsl: {
     name: "LSL (Laminated Strand Lumber)",
     products: {
-      "1.55E TimberStrand LSL": { Fb: 2325, Fv: 460, Fc_perp: 875, E: 1550000, Emin: 830000 },
+      // Review 09: Weyerhaeuser TJ-9000 / TJ-9020 (ESR-1387) list Fv = 310 psi and Emin = 787,815 psi
+      // for 1.55E TimberStrand LSL in beam orientation (was Fv 460, Emin 830,000). The same tables list
+      // Fc_perp = 900 psi; the lower 875 psi already here was left unchanged (conservative).
+      "1.55E TimberStrand LSL": { Fb: 2325, Fv: 310, Fc_perp: 875, E: 1550000, Emin: 787815 },
       "1.35E LSL": { Fb: 1730, Fv: 410, Fc_perp: 750, E: 1350000, Emin: 720000 },
       "Custom (enter values)": { Fb: 0, Fv: 0, Fc_perp: 0, E: 0, Emin: 0 }
     },
@@ -523,11 +562,14 @@ const ENGINEERED_LUMBER = {
 // CONNECTION HARDWARE DATABASE
 // ============================================================================
 const HARDWARE = {
+  // Review 09: the former "Simpson LSC" (2,000-4,000 lb) and "Simpson HH" (4,000-8,000 lb) tiers were
+  // removed. Per the manufacturer, LSC is an adjustable stair-stringer connector, and the HH header
+  // hanger's largest published DF/SP download is about 1,725 lb at 100% load duration. The reaction is
+  // carried in bearing on the jack studs; a connector used in lieu of jack studs is the engineer's
+  // selection from the manufacturer's published allowable load for the reaction shown.
   headerToJack: [
     { maxReaction: 2000, desc: "Toenail 3-16d per jack stud", code: "IRC R602.3" },
-    { maxReaction: 4000, desc: "Simpson LSC or equivalent strap, each end", code: "Simpson LSC" },
-    { maxReaction: 8000, desc: "Simpson HH header hanger, each end", code: "Simpson HH" },
-    { maxReaction: 99999, desc: "Engineered connection required — consult manufacturer", code: "Per engineer" }
+    { maxReaction: Infinity, desc: "Bearing on jack studs; any connector by engineer", code: "mfr. allowable load \u2265 reaction" }
   ],
   jackToKing: "Face-nail 10d @ 12\" o.c. (min 3 nails per jack stud)",
   pliesFastening: "Nail 10d or 16d @ 16\" o.c., staggered, both faces (per NDS/IRC R602.3)",
@@ -904,11 +946,24 @@ function calculate() {
   loads.wDL += selfWeight_plf;
   loads.selfWeight_plf = selfWeight_plf;
 
-  // ---- ASD Load Combinations (IBC 1605.3.1) ----
-  // For headers, we check the governing combination
+  // ---- ASD Load Combinations ----
+  // IBC 2021 Section 1605.1 refers to the allowable stress design combinations of ASCE 7 Section 2.4
+  // (the IBC 1605.3.1 list of earlier editions was deleted in 2021): D; D + L; D + (Lr or S);
+  // D + 0.75L + 0.75(Lr or S). NDS 2.3.2.2: every applicable combination is evaluated with the C_D of
+  // its shortest-duration load, so the dead-only combination (C_D = 0.9, NDS Table 2.3.2) is ALWAYS checked.
   const combos = [];
 
-  // Combo 1: D + L (floor live)
+  // Combo 1: D only — permanent load, C_D = 0.9
+  combos.push({
+    name: "D only",
+    w: loads.wDL,
+    wLive: 0,
+    CD: 0.9,
+    permanent: true,
+    desc: "Dead Load Only (C_D = 0.9, permanent duration)"
+  });
+
+  // Combo 2: D + L (floor live)
   if (loads.wFloorLL > 0) {
     combos.push({
       name: "D + L",
@@ -919,18 +974,18 @@ function calculate() {
     });
   }
 
-  // Combo 2: D + Lr (roof live only, no floor)
+  // Combo 3: D + Lr (roof live only, no floor)
   if (loads.wRoofLL > 0) {
     combos.push({
       name: "D + Lr",
       w: loads.wDL + loads.wRoofLL,
       wLive: loads.wRoofLL,
-      CD: 1.15,
+      CD: 1.15, // conservative: NDS Table 2.3.2 gives 1.15 for snow and 1.25 for seven-day construction load
       desc: "Dead + Roof Live"
     });
   }
 
-  // Combo 3: D + S (IBC 1605.3.1 Combo 3)
+  // Combo 4: D + S
   if (loads.wSnow > 0) {
     combos.push({
       name: "D + S",
@@ -941,38 +996,25 @@ function calculate() {
     });
   }
 
-  // Combo 4: D + 0.75L + 0.75Lr (IBC 1605.3.1 Combo 4)
-  // Per IBC, when both floor live and roof live/snow exist,
-  // they combine only with the 0.75 reduction factor
+  // Combo 5: D + 0.75L + 0.75Lr
   if (loads.wFloorLL > 0 && loads.wRoofLL > 0) {
     combos.push({
       name: "D + 0.75L + 0.75Lr",
       w: loads.wDL + 0.75 * loads.wFloorLL + 0.75 * loads.wRoofLL,
       wLive: 0.75 * loads.wFloorLL + 0.75 * loads.wRoofLL,
-      CD: 1.15, // NDS 2.3.2.1: CD for shortest duration load in combo (Lr = 7-day = 1.15)
-      desc: "Dead + 0.75(Floor Live) + 0.75(Roof Live) — IBC 1605.3.1(4)"
+      CD: 1.15, // NDS 2.3.2.2: C_D of the shortest-duration load in the combination (roof live taken as 1.15)
+      desc: "Dead + 0.75(Floor Live) + 0.75(Roof Live)"
     });
   }
 
-  // Combo 5: D + 0.75L + 0.75S (IBC 1605.3.1 Combo 4 w/ snow)
+  // Combo 6: D + 0.75L + 0.75S
   if (loads.wFloorLL > 0 && loads.wSnow > 0) {
     combos.push({
       name: "D + 0.75L + 0.75S",
       w: loads.wDL + 0.75 * loads.wFloorLL + 0.75 * loads.wSnow,
       wLive: 0.75 * loads.wFloorLL + 0.75 * loads.wSnow,
       CD: 1.15,
-      desc: "Dead + 0.75(Floor Live) + 0.75(Snow) — IBC 1605.3.1(4)"
-    });
-  }
-
-  // Fallback: if no transient loads exist, add dead-only combo with C_D = 0.9 (NDS 2.3.2.1)
-  if (combos.length === 0 || (loads.wFloorLL === 0 && loads.wRoofLL === 0 && loads.wSnow === 0)) {
-    combos.push({
-      name: "D only",
-      w: loads.wDL,
-      wLive: 0,
-      CD: 0.9,
-      desc: "Dead Load Only (C_D = 0.9, permanent duration)"
+      desc: "Dead + 0.75(Floor Live) + 0.75(Snow)"
     });
   }
 
@@ -1018,12 +1060,47 @@ function calculate() {
   const useShearReduction = document.getElementById('shearReduction') &&
                             document.getElementById('shearReduction').checked;
 
+  // ---- Bearing basis (NDS 3.10.2) ----
+  // Fc_perp is not adjusted for load duration (NDS 2.3.2.1), so one value serves every combination.
+  // Bearing is taken on the full header width at the header end (C_b = 1.0, NDS 3.10.4).
+  const Fc_perp_adj = member.Fc_perp * CM * Ct * Ci; // No CD for Fc_perp
+  const STUD_THK = 1.5;                               // in., thickness of one jack stud
+  const bearingCap = Fc_perp_adj * b_total;           // lb of reaction per inch of bearing length
+
+  // ---- Design span per NDS 3.2.1: ONE span, used for moment, reactions and deflection ----
+  // span = clear span + 1/2 the REQUIRED bearing length at each end. The required bearing length is set
+  // by the largest reaction of any combination: with R = w*Ld/2, lb = R/(Fc_perp'*b) and Ld = L + lb,
+  // lb = w*L / (2*Fc_perp'*b - w)   (w in lb/in). Not less than the 1.5 in. minimum bearing.
+  const wMax = Math.max(...combos.map(c => c.w)) / 12; // lb/in, largest combination
+  if (2 * bearingCap - wMax <= 0) {
+    alert('The load exceeds what this header width can carry in bearing at any length. Increase the header width or reduce the load.');
+    return;
+  }
+  const bearingForSpan = Math.max(STUD_THK, (wMax * L_in) / (2 * bearingCap - wMax));
+  const L_design_in = L_in + bearingForSpan;
+  const L_design_ft = L_design_in / 12;
+
+  // ---- Jack studs: sized from the LARGEST reaction of all combinations ----
+  const maxReaction = wMax * L_design_in / 2;                // lb
+  const maxBearingLength = maxReaction / bearingCap;         // in., required
+  const jackStudsRequired = Math.max(1, Math.ceil(maxBearingLength / STUD_THK - 1e-9));
+  // Provided support: "auto" sizes the jack studs to suit; a number is checked as framing provided.
+  const jackSel = document.getElementById('jackStudsProvided');
+  const jackStudsUser = (jackSel && jackSel.value !== 'auto') ? parseInt(jackSel.value, 10) : NaN;
+  const jackStudsAuto = !(jackStudsUser >= 1);
+  const jackStuds = jackStudsAuto ? jackStudsRequired : jackStudsUser;
+  const providedBearing = jackStuds * STUD_THK;              // in.
+  // A ratio within 1e-9 of 1.0 is exactly-sized bearing, not an overstress
+  const snapUnity = u => (Math.abs(u - 1) < 1e-9 ? 1 : u);
+
   // ---- Run all combos, find governing ----
   let govResult = null;
   let allResults = [];
 
   combos.forEach(combo => {
-    const CD = (getMode() === 'nds' && cdOverride !== 'auto') ? parseFloat(cdOverride) : combo.CD;
+    const cdSel = (getMode() === 'nds' && cdOverride !== 'auto') ? parseFloat(cdOverride) : combo.CD;
+    // A user C_D override never raises the dead-only combination above 0.9 (NDS Table 2.3.2, permanent load)
+    const CD = combo.permanent ? Math.min(0.9, cdSel) : cdSel;
 
     // Adjusted allowable stresses
     const CF = member.CF;
@@ -1037,32 +1114,23 @@ function calculate() {
     }
 
     const Fv_adj = member.Fv * CD * CM * Ct * Ci;
-    const Fc_perp_adj = member.Fc_perp * CM * Ct * Ci; // No CD for Fc_perp
 
-    // ---- Design span per NDS 3.2.1 ----
-    // Design span = clear span + 0.5 * bearing length at each end
-    // For initial calc, estimate bearing from max reaction at clear span
-    // then iterate once (bearing is small relative to span)
-    const V_est = combo.w * L_ft / 2;
-    const bearingEst = Math.max(1.5, (V_est / Fc_perp_adj) / b_total);
-    const L_design_ft = L_ft + bearingEst / 12; // NDS 3.2.1: clear + 1/2 bearing each end ≈ + bearing
-    const L_design_in = L_design_ft * 12;
-
-    // Forces (simple span, uniform load, using DESIGN span for bending)
+    // Forces (simple span, uniform load, NDS 3.2.1 design span)
     const M = combo.w * L_design_ft * L_design_ft / 8; // ft-lbs
     const M_inlb = M * 12; // in-lbs
 
-    // Support reaction — ALWAYS unreduced, used for bearing and hardware
-    const reaction = combo.w * L_ft / 2; // lbs, max at face of support
+    // Support reaction on the design span — unreduced, used for bearing and hardware
+    const reaction = combo.w * L_design_ft / 2; // lbs
 
-    // Design shear for stress check — NDS 3.4.3.1 allows reduction at d from support
-    // but this reduction is ONLY for fv calculation, never for reactions/bearing
+    // Design shear for the stress check, taken at the face of the support (clear span).
+    // NDS 3.4.3.1 allows uniform load within d of the support to be ignored; that reduction
+    // is ONLY for fv, never for reactions/bearing.
     let V;
     if (useShearReduction) {
       const L_shear = L_ft - (2 * d / 12); // clear span minus 2d
       V = Math.max(0, combo.w * L_shear / 2); // reduced for fv only
     } else {
-      V = reaction; // conservative: use full reaction
+      V = combo.w * L_ft / 2; // shear at face of support
     }
 
     // Actual stresses
@@ -1100,33 +1168,29 @@ function calculate() {
       deflTotalLimit = 240;
     }
 
-    // Transient (live) deflection — unreduced
+    // Transient (live) deflection — unreduced, on the NDS 3.2.1 design span
     const w_live_inlb = w_live_unreduced / 12;
-    const defl_live = (5 * w_live_inlb * Math.pow(L_in, 4)) / (384 * member.E * I);
-    const defl_allow_live = L_in / deflLiveLimit;
+    const defl_live = (5 * w_live_inlb * Math.pow(L_design_in, 4)) / (384 * member.E * I);
+    const defl_allow_live = L_design_in / deflLiveLimit;
 
     // Total deflection with creep per NDS 3.5.2
     // Δ_total = Kcr × Δ_dead + Δ_live
     // Kcr = 1.5 for seasoned lumber (dry service), 2.0 for green
     const Kcr = 1.5;
     const w_dead_inlb = w_dead_plf / 12;
-    const defl_dead = (5 * w_dead_inlb * Math.pow(L_in, 4)) / (384 * member.E * I);
+    const defl_dead = (5 * w_dead_inlb * Math.pow(L_design_in, 4)) / (384 * member.E * I);
     const defl_total = Kcr * defl_dead + defl_live; // NDS 3.5.2 long-term + instantaneous
-    const defl_allow_total = L_in / deflTotalLimit;
+    const defl_allow_total = L_design_in / deflTotalLimit;
 
     const deflLiveUtil = defl_live / defl_allow_live;
     const deflTotalUtil = defl_total / defl_allow_total;
 
-    // Bearing check
-    // Bearing uses UNREDUCED reaction, never the reduced shear V
-    const bearingArea_req = reaction / Fc_perp_adj;
-    const bearingLength = bearingArea_req / b_total;
-    const minBearing = Math.max(1.5, bearingLength); // IRC minimum 1.5"
-
-    // Jack studs based on BEARING DEMAND, not span rule of thumb
-    const jackStudsCalc = Math.max(1, Math.ceil(minBearing / 1.5));
-    const providedBearing = jackStudsCalc * 1.5; // inches
-    const bearingUtil = minBearing / providedBearing;
+    // Bearing check (NDS 3.10.2): this combination's required bearing length against the bearing PROVIDED.
+    // The provided bearing is common to all combinations (sized from the largest reaction, or user-specified).
+    const bearingLength = reaction / bearingCap;             // in., required by this combination
+    const minBearing = Math.max(STUD_THK, bearingLength);    // not less than the 1.5 in. minimum
+    const jackStudsCalc = Math.max(1, Math.ceil(bearingLength / STUD_THK - 1e-9)); // this combination alone
+    const bearingUtil = snapUnity(bearingLength / providedBearing);
 
     const result = {
       combo: combo,
@@ -1157,7 +1221,7 @@ function calculate() {
       jackStudsCalc: jackStudsCalc,
       providedBearing: providedBearing,
       bearingUtil: bearingUtil,
-      // ALL FOUR structural checks + bearing must pass
+      // ALL FOUR structural checks + bearing on the provided jack studs must pass
       pass: bendUtil <= 1.0 && shearUtil <= 1.0 && deflLiveUtil <= 1.0 && deflTotalUtil <= 1.0 && bearingUtil <= 1.0,
       CV: CV,
       shearReduced: useShearReduction
@@ -1165,24 +1229,37 @@ function calculate() {
 
     allResults.push(result);
 
-    // Governing = highest utilization in any check (including bearing)
+    // Governing = highest utilization in any check (including bearing on the provided jack studs)
     const maxUtil = Math.max(bendUtil, shearUtil, deflLiveUtil, deflTotalUtil, bearingUtil);
     if (!govResult || maxUtil > Math.max(govResult.bendUtil, govResult.shearUtil, govResult.deflLiveUtil, govResult.deflTotalUtil, govResult.bearingUtil)) {
       govResult = result;
     }
   });
 
-  // ---- Determine jack/king studs from GOVERNING bearing demand ----
-  const maxReaction = Math.max(...allResults.map(r => r.reaction));
-  // Jack studs determined by bearing demand, not span rule of thumb
-  const jackStuds = govResult ? govResult.jackStudsCalc : 1;
+  // ---- Envelope: the worst combination for EACH check, and one verdict over ALL combinations ----
+  const worst = key => allResults.reduce((a, r) => (r[key] > a[key] ? r : a), allResults[0]);
+  const env = {
+    bend: worst('bendUtil'),
+    shear: worst('shearUtil'),
+    deflLive: worst('deflLiveUtil'),
+    deflTotal: worst('deflTotalUtil'),
+    bearing: worst('reaction'),
+    maxReaction: maxReaction,
+    maxBearingLength: maxBearingLength,
+    bearingUtil: snapUnity(maxBearingLength / providedBearing),
+    jackStudsRequired: jackStudsRequired,
+    jackStuds: jackStuds,
+    jackStudsAuto: jackStudsAuto,
+    providedBearing: providedBearing,
+    pass: allResults.every(r => r.pass)
+  };
   const hw = getHardware(maxReaction);
 
   // ---- Render results ----
   // Store for PDF generation
-  lastCalcData = { member, loads, gov: govResult, allResults, jackStuds, hw, L_ft, L_in };
+  lastCalcData = { member, loads, gov: govResult, allResults, jackStuds, hw, L_ft, L_in, env };
 
-  renderResults(member, loads, govResult, allResults, jackStuds, hw, L_ft, L_in);
+  renderResults(member, loads, govResult, allResults, jackStuds, hw, L_ft, L_in, env);
 
   } catch (e) {
     // Display validation errors from readNumber() or other thrown strings
@@ -1200,13 +1277,13 @@ function getHardware(reaction) {
 // ============================================================================
 // RENDER RESULTS
 // ============================================================================
-function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in) {
+function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in, env) {
   document.getElementById('emptyState').classList.add('hidden');
   const container = document.getElementById('results');
   container.classList.remove('hidden');
   const isSPGlulam = member.isGlulam && member.product && member.product.indexOf('SP') !== -1;
 
-  const overallPass = gov.pass;
+  const overallPass = env.pass;
   const maxUtil = Math.max(gov.bendUtil, gov.shearUtil, gov.deflLiveUtil, gov.deflTotalUtil);
 
   // Member description
@@ -1235,22 +1312,23 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
         <tr><td>Header Assembly</td><td><strong>${memberDesc}</strong></td></tr>
         <tr><td>Total Width &times; Depth</td><td>${(member.b * member.nPlies).toFixed(2)}" &times; ${member.d}"</td></tr>
         <tr><td>Section Modulus (S)</td><td>${(member.b * member.nPlies * member.d * member.d / 6).toFixed(2)} in&sup3;</td></tr>
-        <tr><td>Moment of Inertia (I)</td><td>${(member.b * member.nPlies * member.d * member.d * member.d / 12).toFixed(2)} in&sup4;</td></tr>
+        <tr><td>Moment of Inertia (I)</td><td>${(member.b * member.nPlies * member.d * member.d * member.d / 12).toFixed(2)} in<sup>4</sup></td></tr>
         <tr><td>Load Condition</td><td>${loads.desc}</td></tr>
-        <tr><td>Governing Combo</td><td>${gov.combo.name} (C<sub>D</sub> = ${gov.CD.toFixed(2)})</td></tr>
-        <tr><td>Total Uniform Load</td><td>${gov.combo.w.toFixed(0)} plf</td></tr>
-        <tr><td>Max Reaction (each end)</td><td>${gov.reaction.toFixed(0)} lbs</td></tr>
+        <tr><td>Governing Combo</td><td>${gov.combo.name} (C<sub>D</sub> = ${gov.CD.toFixed(2)}) &mdash; highest utilization of any check</td></tr>
+        <tr><td>Total Uniform Load (governing combo)</td><td>${gov.combo.w.toFixed(0)} plf</td></tr>
+        <tr><td>Max Reaction (each end)</td><td>${env.maxReaction.toFixed(0)} lbs (${env.bearing.combo.name})</td></tr>
       </table>
     </div>
 
     <!-- STRUCTURAL CHECKS -->
     <div class="result-card">
       <h3>Structural Adequacy Checks</h3>
-      ${renderCheck('Bending', `f<sub>b</sub> = ${gov.fb.toFixed(0)} psi`, `F'<sub>b</sub> = ${gov.Fb_adj.toFixed(0)} psi`, gov.bendUtil)}
-      ${renderCheck(`Shear${gov.shearReduced ? ' (at d from support)' : ''}`, `f<sub>v</sub> = ${gov.fv.toFixed(0)} psi`, `F'<sub>v</sub> = ${gov.Fv_adj.toFixed(0)} psi`, gov.shearUtil)}
-      ${renderCheck(`Deflection (L/${gov.deflLiveLimit} transient)`, `&Delta;<sub>transient</sub> = ${gov.defl_live.toFixed(3)}"`, `&Delta;<sub>allow</sub> = ${gov.defl_allow_live.toFixed(3)}"`, gov.deflLiveUtil)}
-      ${renderCheck(`Deflection (L/${gov.deflTotalLimit} total, K<sub>cr</sub>=${gov.Kcr})`, `&Delta;<sub>total</sub> = ${gov.defl_total.toFixed(3)}"`, `&Delta;<sub>allow</sub> = ${gov.defl_allow_total.toFixed(3)}"`, gov.deflTotalUtil)}
-      ${renderCheck('Bearing', `Required: ${gov.minBearing.toFixed(2)}"`, `Provided: ${gov.providedBearing.toFixed(2)}" (${gov.jackStudsCalc} jack × 1.5")`, gov.bearingUtil)}
+      <div style="font-size:11px; color:#888; margin-bottom:6px;">Each check reports the load combination that is worst for that check.</div>
+      ${renderCheck(`Bending &mdash; ${env.bend.combo.name}`, `f<sub>b</sub> = ${env.bend.fb.toFixed(0)} psi`, `F'<sub>b</sub> = ${env.bend.Fb_adj.toFixed(0)} psi`, env.bend.bendUtil)}
+      ${renderCheck(`Shear${env.shear.shearReduced ? ' (at d from support)' : ''} &mdash; ${env.shear.combo.name}`, `f<sub>v</sub> = ${env.shear.fv.toFixed(0)} psi`, `F'<sub>v</sub> = ${env.shear.Fv_adj.toFixed(0)} psi`, env.shear.shearUtil)}
+      ${renderCheck(`Deflection (L/${env.deflLive.deflLiveLimit} transient) &mdash; ${env.deflLive.combo.name}`, `&Delta;<sub>transient</sub> = ${env.deflLive.defl_live.toFixed(3)}"`, `&Delta;<sub>allow</sub> = ${env.deflLive.defl_allow_live.toFixed(3)}"`, env.deflLive.deflLiveUtil)}
+      ${renderCheck(`Deflection (L/${env.deflTotal.deflTotalLimit} total, K<sub>cr</sub>=${env.deflTotal.Kcr}) &mdash; ${env.deflTotal.combo.name}`, `&Delta;<sub>total</sub> = ${env.deflTotal.defl_total.toFixed(3)}"`, `&Delta;<sub>allow</sub> = ${env.deflTotal.defl_allow_total.toFixed(3)}"`, env.deflTotal.deflTotalUtil)}
+      ${renderCheck(`Bearing &mdash; ${env.bearing.combo.name}`, `Required: ${env.maxBearingLength.toFixed(2)}"`, `Provided: ${env.providedBearing.toFixed(2)}" (${env.jackStuds} jack × 1.5"${env.jackStudsAuto ? '' : ', user-specified'})`, env.bearingUtil)}
     </div>
 
     <!-- ADJUSTED DESIGN VALUES -->
@@ -1261,14 +1339,14 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
         <tr>
           <td>F<sub>b</sub> (bending)</td>
           <td>${member.Fb} psi</td>
-          <td>C<sub>D</sub>=${gov.CD}${member.CF !== 1.0 ? ', C<sub>F</sub>=' + member.CF : ''}${gov.CV !== 1.0 ? ', C<sub>V</sub>=' + gov.CV.toFixed(3) : ''}</td>
-          <td><strong>${gov.Fb_adj.toFixed(0)} psi</strong></td>
+          <td>C<sub>D</sub>=${env.bend.CD}${member.CF !== 1.0 ? ', C<sub>F</sub>=' + member.CF : ''}${gov.CV !== 1.0 ? ', C<sub>V</sub>=' + gov.CV.toFixed(3) : ''}</td>
+          <td><strong>${env.bend.Fb_adj.toFixed(0)} psi</strong></td>
         </tr>
         <tr>
           <td>F<sub>v</sub> (shear)</td>
           <td>${member.Fv} psi</td>
-          <td>C<sub>D</sub>=${gov.CD}</td>
-          <td><strong>${gov.Fv_adj.toFixed(0)} psi</strong></td>
+          <td>C<sub>D</sub>=${env.shear.CD}</td>
+          <td><strong>${env.shear.Fv_adj.toFixed(0)} psi</strong></td>
         </tr>
         <tr>
           <td>F<sub>c&perp;</sub> (bearing)</td>
@@ -1279,7 +1357,7 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
         <tr>
           <td>E (modulus)</td>
           <td colspan="2">&mdash;</td>
-          <td><strong>${(member.E/1000000).toFixed(2)} &times; 10&sup6; psi</strong></td>
+          <td><strong>${(member.E/1000000).toFixed(2)} &times; 10<sup>6</sup> psi</strong></td>
         </tr>
       </table>
     </div>
@@ -1289,10 +1367,11 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
       <h3>Bearing &amp; Framing Requirements</h3>
       <table class="spec-table">
         <tr><th style="width:40%">Item</th><th>Requirement</th></tr>
-        <tr><td>Required Bearing Length</td><td><strong>${gov.minBearing.toFixed(2)}" each end</strong> (calc'd: ${gov.bearingLength.toFixed(2)}", IRC min: 1.5")</td></tr>
-        <tr><td>Provided Bearing</td><td><strong>${gov.providedBearing.toFixed(2)}"</strong> (${gov.jackStudsCalc} jack stud${gov.jackStudsCalc > 1 ? 's' : ''} &times; 1.5")</td></tr>
-        <tr><td>Jack Studs (each side)</td><td><strong>${gov.jackStudsCalc}</strong> (based on bearing demand)</td></tr>
-        <tr><td>King Studs (each side)</td><td><strong>1</strong> (full height)</td></tr>
+        <tr><td>Required Bearing Length</td><td><strong>${Math.max(1.5, env.maxBearingLength).toFixed(2)}" each end</strong> (calc'd: ${env.maxBearingLength.toFixed(2)}" for ${env.maxReaction.toFixed(0)} lbs, ${env.bearing.combo.name}; min: 1.5")</td></tr>
+        <tr><td>Provided Bearing</td><td><strong>${env.providedBearing.toFixed(2)}"</strong> (${env.jackStuds} jack stud${env.jackStuds > 1 ? 's' : ''} &times; 1.5")</td></tr>
+        <tr><td>Jack Studs (each side)</td><td><strong>${env.jackStuds}</strong> (${env.jackStudsAuto ? 'sized for the largest reaction of all load combinations' : 'user-specified; ' + env.jackStudsRequired + ' required by the largest reaction'})</td></tr>
+        <tr><td>King Studs (each side)</td><td><strong>Per IRC Table R602.7.5</strong> (full height, not less than 1)</td></tr>
+        <tr><td>Support Below Header</td><td>Not checked here: jack-stud column capacity, sole-plate bearing under the jack studs, wall depth &ge; header width</td></tr>
         <tr><td>Jack-to-King Connection</td><td>${HARDWARE.jackToKing}</td></tr>
         <tr><td>Header-to-Support</td><td>${hw.desc} (${hw.code})</td></tr>
         <tr><td>Ply Fastening</td><td>${HARDWARE.pliesFastening}</td></tr>
@@ -1337,7 +1416,7 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
         <tr><td>Headers</td><td>IRC R602.7, R602.7.1, R602.7.2, R602.7.5</td></tr>
         <tr><td>Bearing</td><td>NDS 3.10 (Compression Perpendicular to Grain)</td></tr>
         <tr><td>Framing</td><td>IRC Table R602.3(1) — Fastening Schedule</td></tr>
-        <tr><td>Load Combinations</td><td>IBC 1605.3.1 (ASD)</td></tr>
+        <tr><td>Load Combinations</td><td>IBC 2021 &sect;1605.1 &rarr; ASCE 7 &sect;2.4 (ASD); C<sub>D</sub> per NDS 2.3.2.2</td></tr>
         ${member.type !== 'sawn' ? '<tr><td>Engineered Lumber</td><td>Manufacturer ESR/ICC-ES report governs published values</td></tr>' : ''}
       </table>
     </div>
@@ -1359,7 +1438,8 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
     <div class="result-card">
       <h3>Notes &amp; Assumptions</h3>
       <ol class="notes-list">
-        <li>Design span per NDS 3.2.1: clear span plus one-half required bearing at each end.</li>
+        <li>Design span per NDS 3.2.1: clear span plus one-half required bearing at each end; used for moment, reactions and deflection.</li>
+        <li>Every load combination is evaluated, including dead load alone at C<sub>D</sub> = 0.9; each check reports its worst combination.</li>
         <li>Simple span, uniform load, adequate lateral bracing assumed (C<sub>L</sub> = 1.0).</li>
         <li>Dry service conditions (C<sub>M</sub> = 1.0), normal temperature (C<sub>t</sub> = 1.0).</li>
         ${member.type === 'sawn' && member.hasSizeFactor ? `<li>Size factor C<sub>F</sub> = ${member.CF} applied per NDS Supplement Table 4A.</li>` : ''}
@@ -1369,8 +1449,8 @@ function renderResults(member, loads, gov, allResults, jackStuds, hw, L_ft, L_in
         ${member.type !== 'sawn' ? '<li>Engineered lumber values are generic/typical. VERIFY against manufacturer\'s published ESR report.</li>' : ''}
         <li>Transient deflection per IBC Table 1604.3 uses UNREDUCED individual transient loads (not 0.75-factored combo values).</li>
         <li>Total deflection includes creep per NDS 3.5.2: &Delta;<sub>total</sub> = K<sub>cr</sub>&times;&Delta;<sub>dead</sub> + &Delta;<sub>transient</sub>, K<sub>cr</sub> = ${gov.Kcr} (seasoned/dry).</li>
-        <li>Bearing per NDS 3.10. Jack stud count = ceil(required bearing / 1.5"). IRC min bearing = 1.5".</li>
-        <li>Bearing adequacy included in pass/fail determination.</li>
+        <li>Bearing per NDS 3.10.2 on the full header width for the largest reaction of all load combinations. Jack stud count = ceil(required bearing / 1.5"), 1.5" minimum.</li>
+        <li>Bearing is rated against the jack studs shown (Auto sizes them to suit; a user-specified number is checked). Jack-stud column capacity, sole-plate bearing under the jack studs and wall depth are NOT checked.</li>
         <li>Point loads, eccentric loading, notching, and lateral/wind/seismic not considered.</li>
         <li>Local code amendments and jurisdictional requirements may supersede this analysis.</li>
       </ol>
@@ -1525,7 +1605,7 @@ function generatePDF(data) {
   }
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
 
-  const { member, loads, gov, allResults, jackStuds, hw, L_ft, L_in } = data;
+  const { member, loads, gov, allResults, jackStuds, hw, L_ft, L_in, env } = data;
 
   const pageW = 612;
   const pageH = 792;
@@ -1602,8 +1682,8 @@ function generatePDF(data) {
     y += 13;
   }
 
-  function checkRow(label, actual, allowable, utilization) {
-    checkPageSpace(16);
+  function checkRow(label, actual, allowable, utilization, comboName) {
+    checkPageSpace(26);
     const pct = (utilization * 100).toFixed(1);
     const pass = utilization <= 1.0;
     doc.setFont('helvetica', 'normal');
@@ -1615,6 +1695,13 @@ function generatePDF(data) {
     doc.setFont('helvetica', 'bold');
     setColor(pass ? green : red);
     doc.text(pct + '%  ' + (pass ? 'OK' : 'NG'), marginL + 450, y);
+    if (comboName) {
+      y += 9;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      setColor(gray);
+      doc.text('worst combination: ' + comboName, marginL, y);
+    }
     y += 5;
     // Utilization bar
     const barX = marginL;
@@ -1657,7 +1744,7 @@ function generatePDF(data) {
   y += 20;
 
   // ===== STATUS BANNER =====
-  const overallPass = gov.pass;
+  const overallPass = env.pass;
   let memberDesc;
   if (member.type === 'sawn') {
     memberDesc = member.nPlies + '-2x' + member.nominalDepth + ' ' + member.species + ' ' + member.grade;
@@ -1691,12 +1778,12 @@ function generatePDF(data) {
   tableRow('Total Width x Depth', (member.b * member.nPlies).toFixed(2) + '" x ' + member.d + '"');
   const S_val = (member.b * member.nPlies * member.d * member.d / 6).toFixed(2);
   const I_val = (member.b * member.nPlies * member.d * member.d * member.d / 12).toFixed(2);
-  tableRow('Section Modulus (S)', S_val + ' in³');
-  tableRow('Moment of Inertia (I)', I_val + ' in⁴');
+  tableRow('Section Modulus (S)', S_val + ' in^3');
+  tableRow('Moment of Inertia (I)', I_val + ' in^4');
   tableRow('Load Condition', loads.desc);
   tableRow('Governing Combo', gov.combo.name + ' (CD = ' + gov.CD.toFixed(2) + ')');
-  tableRow('Total Uniform Load', gov.combo.w.toFixed(0) + ' plf');
-  tableRow('Max Reaction (each end)', gov.reaction.toFixed(0) + ' lbs');
+  tableRow('Total Uniform Load (governing combo)', gov.combo.w.toFixed(0) + ' plf');
+  tableRow('Max Reaction (each end)', env.maxReaction.toFixed(0) + ' lbs (' + env.bearing.combo.name + ')');
 
   // ===== STRUCTURAL CHECKS =====
   sectionTitle('Structural Adequacy Checks');
@@ -1712,25 +1799,25 @@ function generatePDF(data) {
   y += 12;
 
   checkRow('Bending',
-    'fb = ' + gov.fb.toFixed(0) + ' psi',
-    "F'b = " + gov.Fb_adj.toFixed(0) + ' psi',
-    gov.bendUtil);
-  checkRow('Shear' + (gov.shearReduced ? ' (at d from support)' : ''),
-    'fv = ' + gov.fv.toFixed(0) + ' psi',
-    "F'v = " + gov.Fv_adj.toFixed(0) + ' psi',
-    gov.shearUtil);
-  checkRow('Deflection (L/' + gov.deflLiveLimit + ' transient)',
-    'Δ_trans = ' + gov.defl_live.toFixed(3) + '"',
-    'Δ_allow = ' + gov.defl_allow_live.toFixed(3) + '"',
-    gov.deflLiveUtil);
-  checkRow('Deflection (L/' + gov.deflTotalLimit + ' total, Kcr=' + gov.Kcr + ')',
-    'Δ_total = ' + gov.defl_total.toFixed(3) + '"',
-    'Δ_allow = ' + gov.defl_allow_total.toFixed(3) + '"',
-    gov.deflTotalUtil);
+    'fb = ' + env.bend.fb.toFixed(0) + ' psi',
+    "F'b = " + env.bend.Fb_adj.toFixed(0) + ' psi',
+    env.bend.bendUtil, env.bend.combo.name);
+  checkRow('Shear' + (env.shear.shearReduced ? ' (at d from support)' : ''),
+    'fv = ' + env.shear.fv.toFixed(0) + ' psi',
+    "F'v = " + env.shear.Fv_adj.toFixed(0) + ' psi',
+    env.shear.shearUtil, env.shear.combo.name);
+  checkRow('Deflection (L/' + env.deflLive.deflLiveLimit + ' transient)',
+    'Defl_trans = ' + env.deflLive.defl_live.toFixed(3) + '"',
+    'Defl_allow = ' + env.deflLive.defl_allow_live.toFixed(3) + '"',
+    env.deflLive.deflLiveUtil, env.deflLive.combo.name);
+  checkRow('Deflection (L/' + env.deflTotal.deflTotalLimit + ' total, Kcr=' + env.deflTotal.Kcr + ')',
+    'Defl_total = ' + env.deflTotal.defl_total.toFixed(3) + '"',
+    'Defl_allow = ' + env.deflTotal.defl_allow_total.toFixed(3) + '"',
+    env.deflTotal.deflTotalUtil, env.deflTotal.combo.name);
   checkRow('Bearing',
-    'Required: ' + gov.minBearing.toFixed(2) + '"',
-    'Provided: ' + gov.providedBearing.toFixed(2) + '" (' + gov.jackStudsCalc + ' jack x 1.5")',
-    gov.bearingUtil);
+    'Required: ' + env.maxBearingLength.toFixed(2) + '"',
+    'Provided: ' + env.providedBearing.toFixed(2) + '" (' + env.jackStuds + ' jack x 1.5")',
+    env.bearingUtil, env.bearing.combo.name);
 
   // ===== ADJUSTED DESIGN VALUES =====
   sectionTitle('NDS Adjusted Design Values');
@@ -1748,7 +1835,7 @@ function generatePDF(data) {
   doc.setFontSize(9);
   setColor(black);
 
-  let fbFactors = 'CD=' + gov.CD;
+  let fbFactors = 'CD=' + env.bend.CD;
   if (member.CF !== 1.0) fbFactors += ', CF=' + member.CF;
   if (gov.CV !== 1.0) fbFactors += ', CV=' + gov.CV.toFixed(3);
 
@@ -1769,17 +1856,18 @@ function generatePDF(data) {
     y += 13;
   }
 
-  dvRow('Fb (bending)', member.Fb + ' psi', fbFactors, gov.Fb_adj.toFixed(0) + ' psi');
-  dvRow('Fv (shear)', member.Fv + ' psi', 'CD=' + gov.CD, gov.Fv_adj.toFixed(0) + ' psi');
-  dvRow('Fc⊥ (bearing)', member.Fc_perp + ' psi', '(no CD)', gov.Fc_perp_adj.toFixed(0) + ' psi');
-  dvRow('E (modulus)', '', '—', (member.E/1000000).toFixed(2) + ' x 10⁶ psi');
+  dvRow('Fb (bending)', member.Fb + ' psi', fbFactors, env.bend.Fb_adj.toFixed(0) + ' psi');
+  dvRow('Fv (shear)', member.Fv + ' psi', 'CD=' + env.shear.CD, env.shear.Fv_adj.toFixed(0) + ' psi');
+  dvRow('Fc-perp (bearing)', member.Fc_perp + ' psi', '(no CD)', gov.Fc_perp_adj.toFixed(0) + ' psi');
+  dvRow('E (modulus)', '', '—', (member.E/1000000).toFixed(2) + ' x 10^6 psi');
 
   // ===== BEARING & FRAMING =====
   sectionTitle('Bearing & Framing Requirements');
-  tableRow('Required Bearing', gov.minBearing.toFixed(2) + '" each end');
-  tableRow('Provided Bearing', gov.providedBearing.toFixed(2) + '" (' + gov.jackStudsCalc + ' jack x 1.5")');
-  tableRow('Jack Studs (each side)', gov.jackStudsCalc + ' (bearing demand)');
-  tableRow('King Studs (each side)', '1 (full height)');
+  tableRow('Required Bearing', Math.max(1.5, env.maxBearingLength).toFixed(2) + '" each end (largest reaction)');
+  tableRow('Provided Bearing', env.providedBearing.toFixed(2) + '" (' + env.jackStuds + ' jack x 1.5")');
+  tableRow('Jack Studs (each side)', env.jackStuds + (env.jackStudsAuto ? ' (sized for largest reaction)' : ' (user-specified; ' + env.jackStudsRequired + ' required)'));
+  tableRow('King Studs (each side)', 'Per IRC Table R602.7.5 (min. 1)');
+  tableRow('Support Below Header', 'Jack studs / sole plate NOT checked');
   tableRow('Jack-to-King Connection', 'Face-nail 10d @ 12" o.c.');
   tableRow('Header-to-Support', hw.desc);
   tableRow('Ply Fastening', '10d or 16d @ 16" o.c., staggered');
@@ -1828,7 +1916,7 @@ function generatePDF(data) {
   tableRow('Headers', 'IRC R602.7, R602.7.1, R602.7.2, R602.7.5');
   tableRow('Bearing', 'NDS 3.10 (Compression Perp. to Grain)');
   tableRow('Framing', 'IRC Table R602.3(1) — Fastening Schedule');
-  tableRow('Load Combinations', 'IBC 1605.3.1 (ASD)');
+  tableRow('Load Combinations', 'IBC 2021 1605.1 / ASCE 7 2.4 (ASD)');
   if (member.type !== 'sawn') {
     tableRow('Engineered Lumber', "Manufacturer ESR/ICC-ES report governs");
   }
@@ -1840,13 +1928,15 @@ function generatePDF(data) {
   setColor(gray);
 
   const notes = [
-    'Design span per NDS 3.2.1: clear span + half bearing length each end.',
+    'Design span per NDS 3.2.1 (clear span + half required bearing each end) used for M, R and deflection.',
+    'All load combinations evaluated incl. D only (CD = 0.9); each check shows its worst combination.',
     'Simple span, uniform load, adequate lateral bracing (CL = 1.0).',
     'Dry service (CM = 1.0), normal temperature (Ct = 1.0).',
     'Cr = 1.0 — built-up headers are not repetitive members per NDS 4.3.9.',
     'Transient deflection uses UNREDUCED loads per IBC Table 1604.3.',
     'Total deflection incl. creep: Kcr=' + gov.Kcr + ' x dead + transient (NDS 3.5.2).',
-    'Bearing in pass/fail. Jack studs = ceil(bearing demand / 1.5").',
+    'Jack studs = ceil(required bearing / 1.5") for the largest reaction of all load combinations.',
+    'Jack-stud column capacity, sole-plate bearing under jack studs and wall depth are NOT checked.',
     'Point loads, eccentric loading, notching, lateral/wind/seismic not considered.',
     'Local code amendments and jurisdictional requirements may supersede.',
   ];
